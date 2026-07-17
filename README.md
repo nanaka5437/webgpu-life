@@ -22,6 +22,7 @@ The simulation and rendering run entirely on the GPU using WGSL compute and rend
 ```text
 webgpu-life/
 ├── assets/
+│   ├── favicon.svg
 │   ├── css/
 │   │   └── style.css
 │   └── js/
