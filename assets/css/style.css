@@ -49,6 +49,8 @@ canvas {
 .status-dot.ready { background: #36e59b; }
 .status-dot.failed { background: #ff647c; }
 .controls { display: grid; gap: 10px; }
+.field-group { display: grid; gap: 8px; }
+.inline-control { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 
 button {
   border: 1px solid #38658d;
@@ -62,6 +64,15 @@ button {
 }
 button:hover { background: #174064; }
 button:disabled { cursor: not-allowed; opacity: .45; }
+select {
+  min-width: 0;
+  border: 1px solid #38658d;
+  border-radius: 10px;
+  padding: 10px;
+  background: #0d2239;
+  color: inherit;
+  font: inherit;
+}
 label { color: #a9bdd8; font-size: .9rem; }
 output { float: right; color: #e8f1ff; font-variant-numeric: tabular-nums; }
 input[type="range"] { width: 100%; margin-top: 12px; }

@@ -29,6 +29,19 @@
             <button id="step" type="button">Step</button>
             <button id="randomize" type="button">Randomize</button>
           </div>
+          <div class="field-group">
+            <label for="pattern">Pattern</label>
+            <div class="inline-control">
+              <select id="pattern">
+                <option value="glider">Glider</option>
+                <option value="lwss">Lightweight spaceship</option>
+                <option value="pulsar">Pulsar</option>
+                <option value="gosper">Gosper glider gun</option>
+                <option value="acorn">Acorn</option>
+              </select>
+              <button id="place-pattern" type="button">Place</button>
+            </div>
+          </div>
           <label>
             Update speed <output id="speed-output">10 steps/sec</output>
             <input id="speed" type="range" min="1" max="30" value="10">
@@ -42,6 +55,6 @@
         </div>
       </section>
     </main>
-    <script type="module" src="./assets/js/app.js?v=6"></script>
+    <script type="module" src="./assets/js/app.js?v=7"></script>
   </body>
 </html>
