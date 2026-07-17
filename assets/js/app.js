@@ -15,6 +15,16 @@ const patternSelect = document.querySelector("#pattern");
 const placePatternButton = document.querySelector("#place-pattern");
 const gridSizeSelect = document.querySelector("#grid-size");
 const gridOutput = document.querySelector("#grid-output");
+const themeSelect = document.querySelector("#theme");
+const cellColorInput = document.querySelector("#cell-color");
+const boardColorInput = document.querySelector("#board-color");
+
+const THEMES = {
+  ocean: { cell: "#42ddff", board: "#030814" },
+  neon: { cell: "#ff58e6", board: "#09010f" },
+  sunset: { cell: "#ffb35c", board: "#17070a" },
+  mono: { cell: "#eeeeee", board: "#080808" },
+};
 
 const PATTERNS = {
   glider: [[1, 0], [2, 1], [0, 2], [1, 2], [2, 2]],
@@ -44,6 +54,7 @@ let stepRequested = false;
 let editingReady = false;
 let pointerDown = false;
 let paintValue = 1;
+let clearColor = { r: 0.01, g: 0.03, b: 0.08, a: 1 };
 
 try {
   if (!navigator.gpu) throw new Error("WebGPU is not available in this browser. Please use the latest version of Chrome or Edge.");
@@ -77,6 +88,14 @@ try {
   });
   device.queue.writeBuffer(uniformBuffer, 0, uniformArray);
 
+  const colorArray = new Float32Array([0.26, 0.87, 1, 1]);
+  const colorBuffer = device.createBuffer({
+    label: "Cell color",
+    size: colorArray.byteLength,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  device.queue.writeBuffer(colorBuffer, 0, colorArray);
+
   let cellStateArray = new Uint32Array(gridSize * gridSize);
   let cellStateStorage = [0, 1].map((index) => device.createBuffer({
     label: `Cell state ${index}`,
@@ -94,6 +113,7 @@ try {
       },
       { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
       { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+      { binding: 3, visibility: GPUShaderStage.FRAGMENT, buffer: {} },
     ],
   });
   const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] });
@@ -105,6 +125,7 @@ try {
         { binding: 0, resource: { buffer: uniformBuffer } },
         { binding: 1, resource: { buffer: cellStateStorage[0] } },
         { binding: 2, resource: { buffer: cellStateStorage[1] } },
+        { binding: 3, resource: { buffer: colorBuffer } },
       ],
     }),
     device.createBindGroup({
@@ -113,6 +134,7 @@ try {
         { binding: 0, resource: { buffer: uniformBuffer } },
         { binding: 1, resource: { buffer: cellStateStorage[1] } },
         { binding: 2, resource: { buffer: cellStateStorage[0] } },
+        { binding: 3, resource: { buffer: colorBuffer } },
       ],
     }),
     ];
@@ -126,6 +148,7 @@ try {
       struct VertexOutput { @builtin(position) pos: vec4f, @location(0) cell: vec2f }
       @group(0) @binding(0) var<uniform> grid: vec2f;
       @group(0) @binding(1) var<storage> cellState: array<u32>;
+      @group(0) @binding(3) var<uniform> cellColor: vec4f;
 
       @vertex
       fn vertexMain(input: VertexInput, @builtin(instance_index) instance: u32) -> VertexOutput {
@@ -141,8 +164,7 @@ try {
 
       @fragment
       fn fragmentMain(input: VertexOutput) -> @location(0) vec4f {
-        let c = input.cell / grid;
-        return vec4f(0.15 + c.x * 0.2, 0.65 + c.y * 0.3, 1.0, 1.0);
+        return cellColor;
       }
     `,
   });
@@ -246,6 +268,26 @@ try {
     status.textContent = `${gridSize} × ${gridSize} grid ready`;
   }
 
+  function hexToColor(hex) {
+    return [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255);
+  }
+
+  function updateColors() {
+    const [r, g, b] = hexToColor(cellColorInput.value);
+    colorArray.set([r, g, b, 1]);
+    device.queue.writeBuffer(colorBuffer, 0, colorArray);
+    const [boardR, boardG, boardB] = hexToColor(boardColorInput.value);
+    clearColor = { r: boardR, g: boardG, b: boardB, a: 1 };
+  }
+
+  function applyTheme() {
+    const theme = THEMES[themeSelect.value];
+    document.body.dataset.theme = themeSelect.value;
+    cellColorInput.value = theme.cell;
+    boardColorInput.value = theme.board;
+    updateColors();
+  }
+
   async function prepareEditing() {
     if (editingReady) return;
     running = false;
@@ -303,7 +345,7 @@ try {
     const renderPass = encoder.beginRenderPass({
       colorAttachments: [{
         view: context.getCurrentTexture().createView(),
-        clearValue: { r: 0.01, g: 0.03, b: 0.08, a: 1 },
+        clearValue: clearColor,
         loadOp: "clear",
         storeOp: "store",
       }],
@@ -327,6 +369,9 @@ try {
   randomizeButton.addEventListener("click", randomize);
   placePatternButton.addEventListener("click", placePattern);
   gridSizeSelect.addEventListener("change", resizeGrid);
+  themeSelect.addEventListener("change", applyTheme);
+  cellColorInput.addEventListener("input", updateColors);
+  boardColorInput.addEventListener("input", updateColors);
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   canvas.addEventListener("pointerdown", async (event) => {
     event.preventDefault();
@@ -363,6 +408,6 @@ function showError(message) {
   statusDot.classList.add("failed");
   errorBox.textContent = message;
   errorBox.hidden = false;
-  for (const control of [toggleButton, stepButton, randomizeButton, speedInput, patternSelect, placePatternButton, gridSizeSelect]) control.disabled = true;
+  for (const control of [toggleButton, stepButton, randomizeButton, speedInput, patternSelect, placePatternButton, gridSizeSelect, themeSelect, cellColorInput, boardColorInput]) control.disabled = true;
   console.error(message);
 }
