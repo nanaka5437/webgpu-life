@@ -18,6 +18,11 @@ const gridOutput = document.querySelector("#grid-output");
 const themeSelect = document.querySelector("#theme");
 const cellColorInput = document.querySelector("#cell-color");
 const boardColorInput = document.querySelector("#board-color");
+const liveCellsOutput = document.querySelector("#live-cells");
+const populationOutput = document.querySelector("#population");
+const simulationRateOutput = document.querySelector("#simulation-rate");
+const frameRateOutput = document.querySelector("#frame-rate");
+const elapsedOutput = document.querySelector("#elapsed");
 
 const THEMES = {
   ocean: { cell: "#42ddff", board: "#030814" },
@@ -55,6 +60,12 @@ let editingReady = false;
 let pointerDown = false;
 let paintValue = 1;
 let clearColor = { r: 0.01, g: 0.03, b: 0.08, a: 1 };
+let statisticsStartedAt = performance.now();
+let lastStatisticsAt = performance.now();
+let generationAtLastSample = 0;
+let framesSinceSample = 0;
+let statisticsPending = false;
+let statisticsVersion = 0;
 
 try {
   if (!navigator.gpu) throw new Error("WebGPU is not available in this browser. Please use the latest version of Chrome or Edge.");
@@ -221,6 +232,7 @@ try {
     for (const buffer of cellStateStorage) device.queue.writeBuffer(buffer, 0, cellStateArray);
     editingReady = !running;
     generationOutput.textContent = generation.toLocaleString("en-US");
+    resetStatistics();
   }
 
   function placePattern() {
@@ -244,6 +256,7 @@ try {
     for (const buffer of cellStateStorage) device.queue.writeBuffer(buffer, 0, cellStateArray);
     editingReady = true;
     status.textContent = `${patternSelect.options[patternSelect.selectedIndex].text} ready`;
+    resetStatistics();
   }
 
   function resizeGrid() {
@@ -266,6 +279,65 @@ try {
     editingReady = true;
     randomize();
     status.textContent = `${gridSize} × ${gridSize} grid ready`;
+    resetStatistics();
+  }
+
+  function resetStatistics() {
+    statisticsVersion++;
+    statisticsStartedAt = performance.now();
+    lastStatisticsAt = statisticsStartedAt;
+    generationAtLastSample = generation;
+    framesSinceSample = 0;
+    liveCellsOutput.textContent = "—";
+    populationOutput.textContent = "—";
+    simulationRateOutput.textContent = "—";
+    frameRateOutput.textContent = "—";
+    elapsedOutput.textContent = "0:00";
+  }
+
+  async function sampleStatistics(time) {
+    if (statisticsPending || time - lastStatisticsAt < 500) return;
+    statisticsPending = true;
+    const sampleVersion = statisticsVersion;
+    const sampleGeneration = generation;
+    const sampleFrames = framesSinceSample;
+    const sampleDuration = time - lastStatisticsAt;
+    framesSinceSample = 0;
+    lastStatisticsAt = time;
+
+    const readBuffer = device.createBuffer({
+      label: "Statistics readback",
+      size: cellStateArray.byteLength,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    const encoder = device.createCommandEncoder();
+    encoder.copyBufferToBuffer(
+      cellStateStorage[generation % 2], 0,
+      readBuffer, 0,
+      cellStateArray.byteLength,
+    );
+    device.queue.submit([encoder.finish()]);
+
+    try {
+      await readBuffer.mapAsync(GPUMapMode.READ);
+      if (sampleVersion !== statisticsVersion) return;
+      const cells = new Uint32Array(readBuffer.getMappedRange());
+      let liveCells = 0;
+      for (const cell of cells) liveCells += cell;
+      const elapsedSeconds = Math.floor((time - statisticsStartedAt) / 1000);
+      const minutes = Math.floor(elapsedSeconds / 60);
+      const seconds = String(elapsedSeconds % 60).padStart(2, "0");
+      liveCellsOutput.textContent = liveCells.toLocaleString("en-US");
+      populationOutput.textContent = `${(liveCells / cells.length * 100).toFixed(1)}%`;
+      simulationRateOutput.textContent = `${((sampleGeneration - generationAtLastSample) / sampleDuration * 1000).toFixed(1)}/s`;
+      frameRateOutput.textContent = `${(sampleFrames / sampleDuration * 1000).toFixed(0)} FPS`;
+      elapsedOutput.textContent = `${minutes}:${seconds}`;
+      generationAtLastSample = sampleGeneration;
+    } finally {
+      if (readBuffer.mapState === "mapped") readBuffer.unmap();
+      readBuffer.destroy();
+      statisticsPending = false;
+    }
   }
 
   function hexToColor(hex) {
@@ -327,6 +399,7 @@ try {
   }
 
   function frame(time) {
+    framesSinceSample++;
     const shouldUpdate = stepRequested || (running && time - lastUpdate >= interval);
     const encoder = device.createCommandEncoder();
 
@@ -356,6 +429,7 @@ try {
     renderPass.draw(vertices.length / 2, gridSize * gridSize);
     renderPass.end();
     device.queue.submit([encoder.finish()]);
+    void sampleStatistics(time);
     requestAnimationFrame(frame);
   }
 
