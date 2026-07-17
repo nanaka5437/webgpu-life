@@ -42,12 +42,21 @@
               <button id="place-pattern" type="button">Place</button>
             </div>
           </div>
+          <div class="field-group">
+            <label for="grid-size">Grid size</label>
+            <select id="grid-size">
+              <option value="32">32 × 32</option>
+              <option value="64" selected>64 × 64</option>
+              <option value="128">128 × 128</option>
+              <option value="256">256 × 256</option>
+            </select>
+          </div>
           <label>
             Update speed <output id="speed-output">10 steps/sec</output>
             <input id="speed" type="range" min="1" max="30" value="10">
           </label>
           <dl>
-            <div><dt>Grid</dt><dd>64 × 64</dd></div>
+            <div><dt>Grid</dt><dd id="grid-output">64 × 64</dd></div>
             <div><dt>Generation</dt><dd id="generation">0</dd></div>
             <div><dt>Compute</dt><dd>WGSL Compute Shader</dd></div>
           </dl>
@@ -55,6 +64,6 @@
         </div>
       </section>
     </main>
-    <script type="module" src="./assets/js/app.js?v=7"></script>
+    <script type="module" src="./assets/js/app.js?v=8"></script>
   </body>
 </html>

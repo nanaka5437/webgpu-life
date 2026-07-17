@@ -1,4 +1,4 @@
-const GRID_SIZE = 64;
+let gridSize = 64;
 const WORKGROUP_SIZE = 8;
 
 const canvas = document.querySelector("canvas");
@@ -13,6 +13,8 @@ const speedOutput = document.querySelector("#speed-output");
 const generationOutput = document.querySelector("#generation");
 const patternSelect = document.querySelector("#pattern");
 const placePatternButton = document.querySelector("#place-pattern");
+const gridSizeSelect = document.querySelector("#grid-size");
+const gridOutput = document.querySelector("#grid-output");
 
 const PATTERNS = {
   glider: [[1, 0], [2, 1], [0, 2], [1, 2], [2, 2]],
@@ -67,7 +69,7 @@ try {
   });
   device.queue.writeBuffer(vertexBuffer, 0, vertices);
 
-  const uniformArray = new Float32Array([GRID_SIZE, GRID_SIZE]);
+  const uniformArray = new Float32Array([gridSize, gridSize]);
   const uniformBuffer = device.createBuffer({
     label: "Grid uniforms",
     size: uniformArray.byteLength,
@@ -75,8 +77,8 @@ try {
   });
   device.queue.writeBuffer(uniformBuffer, 0, uniformArray);
 
-  const cellStateArray = new Uint32Array(GRID_SIZE * GRID_SIZE);
-  const cellStateStorage = [0, 1].map((index) => device.createBuffer({
+  let cellStateArray = new Uint32Array(gridSize * gridSize);
+  let cellStateStorage = [0, 1].map((index) => device.createBuffer({
     label: `Cell state ${index}`,
     size: cellStateArray.byteLength,
     usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
@@ -95,7 +97,8 @@ try {
     ],
   });
   const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] });
-  const bindGroups = [
+  function createBindGroups() {
+    return [
     device.createBindGroup({
       layout: bindGroupLayout,
       entries: [
@@ -112,7 +115,9 @@ try {
         { binding: 2, resource: { buffer: cellStateStorage[0] } },
       ],
     }),
-  ];
+    ];
+  }
+  let bindGroups = createBindGroups();
 
   const cellShaderModule = device.createShaderModule({
     label: "Cell rendering shader",
@@ -202,17 +207,43 @@ try {
     const pattern = PATTERNS[patternSelect.value];
     const width = Math.max(...pattern.map(([x]) => x)) + 1;
     const height = Math.max(...pattern.map(([, y]) => y)) + 1;
-    const offsetX = Math.floor((GRID_SIZE - width) / 2);
-    const offsetY = Math.floor((GRID_SIZE - height) / 2);
+    if (width > gridSize || height > gridSize) {
+      gridSizeSelect.value = String([32, 64, 128, 256].find((size) => size >= Math.max(width, height)));
+      resizeGrid();
+    }
+    const offsetX = Math.floor((gridSize - width) / 2);
+    const offsetY = Math.floor((gridSize - height) / 2);
     cellStateArray.fill(0);
     for (const [x, y] of pattern) {
-      cellStateArray[(offsetY + y) * GRID_SIZE + offsetX + x] = 1;
+      cellStateArray[(offsetY + y) * gridSize + offsetX + x] = 1;
     }
     generation = 0;
     generationOutput.textContent = "0";
     for (const buffer of cellStateStorage) device.queue.writeBuffer(buffer, 0, cellStateArray);
     editingReady = true;
     status.textContent = `${patternSelect.options[patternSelect.selectedIndex].text} ready`;
+  }
+
+  function resizeGrid() {
+    running = false;
+    toggleButton.textContent = "Resume";
+    for (const buffer of cellStateStorage) buffer.destroy();
+    gridSize = Number(gridSizeSelect.value);
+    uniformArray.set([gridSize, gridSize]);
+    device.queue.writeBuffer(uniformBuffer, 0, uniformArray);
+    cellStateArray = new Uint32Array(gridSize * gridSize);
+    cellStateStorage = [0, 1].map((index) => device.createBuffer({
+      label: `Cell state ${index}`,
+      size: cellStateArray.byteLength,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+    }));
+    bindGroups = createBindGroups();
+    generation = 0;
+    generationOutput.textContent = "0";
+    gridOutput.textContent = `${gridSize} × ${gridSize}`;
+    editingReady = true;
+    randomize();
+    status.textContent = `${gridSize} × ${gridSize} grid ready`;
   }
 
   async function prepareEditing() {
@@ -244,9 +275,9 @@ try {
   function paintCell(event) {
     if (!editingReady) return;
     const rect = canvas.getBoundingClientRect();
-    const x = Math.min(GRID_SIZE - 1, Math.max(0, Math.floor((event.clientX - rect.left) / rect.width * GRID_SIZE)));
-    const y = Math.min(GRID_SIZE - 1, Math.max(0, Math.floor((event.clientY - rect.top) / rect.height * GRID_SIZE)));
-    const index = y * GRID_SIZE + x;
+    const x = Math.min(gridSize - 1, Math.max(0, Math.floor((event.clientX - rect.left) / rect.width * gridSize)));
+    const y = Math.min(gridSize - 1, Math.max(0, Math.floor((event.clientY - rect.top) / rect.height * gridSize)));
+    const index = y * gridSize + x;
     if (cellStateArray[index] === paintValue) return;
     cellStateArray[index] = paintValue;
     const value = new Uint32Array([paintValue]);
@@ -261,7 +292,7 @@ try {
       const computePass = encoder.beginComputePass();
       computePass.setPipeline(simulationPipeline);
       computePass.setBindGroup(0, bindGroups[generation % 2]);
-      computePass.dispatchWorkgroups(GRID_SIZE / WORKGROUP_SIZE, GRID_SIZE / WORKGROUP_SIZE);
+      computePass.dispatchWorkgroups(gridSize / WORKGROUP_SIZE, gridSize / WORKGROUP_SIZE);
       computePass.end();
       generation++;
       generationOutput.textContent = generation.toLocaleString("en-US");
@@ -280,7 +311,7 @@ try {
     renderPass.setPipeline(cellPipeline);
     renderPass.setVertexBuffer(0, vertexBuffer);
     renderPass.setBindGroup(0, bindGroups[generation % 2]);
-    renderPass.draw(vertices.length / 2, GRID_SIZE * GRID_SIZE);
+    renderPass.draw(vertices.length / 2, gridSize * gridSize);
     renderPass.end();
     device.queue.submit([encoder.finish()]);
     requestAnimationFrame(frame);
@@ -295,6 +326,7 @@ try {
   stepButton.addEventListener("click", () => { stepRequested = true; });
   randomizeButton.addEventListener("click", randomize);
   placePatternButton.addEventListener("click", placePattern);
+  gridSizeSelect.addEventListener("change", resizeGrid);
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   canvas.addEventListener("pointerdown", async (event) => {
     event.preventDefault();
@@ -331,6 +363,6 @@ function showError(message) {
   statusDot.classList.add("failed");
   errorBox.textContent = message;
   errorBox.hidden = false;
-  for (const control of [toggleButton, stepButton, randomizeButton, speedInput, patternSelect, placePatternButton]) control.disabled = true;
+  for (const control of [toggleButton, stepButton, randomizeButton, speedInput, patternSelect, placePatternButton, gridSizeSelect]) control.disabled = true;
   console.error(message);
 }
