@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WebGPU Life</title>
+    <link rel="stylesheet" href="./assets/css/style.css">
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">YOUR FIRST WEBGPU APP</p>
+        <h1>Conway's Game of Life</h1>
+        <p class="lead">Both rendering and simulation run entirely on the GPU.</p>
+      </header>
+
+      <section class="app" aria-label="Conway's Game of Life">
+        <canvas width="768" height="768"></canvas>
+        <div class="panel">
+          <div class="status-row">
+            <span id="status-dot" class="status-dot"></span>
+            <span id="status">Initializing WebGPU…</span>
+          </div>
+          <div class="controls">
+            <button id="toggle" type="button">Pause</button>
+            <button id="step" type="button">Step</button>
+            <button id="randomize" type="button">Randomize</button>
+          </div>
+          <label>
+            Update speed <output id="speed-output">10 steps/sec</output>
+            <input id="speed" type="range" min="1" max="30" value="10">
+          </label>
+          <dl>
+            <div><dt>Grid</dt><dd>64 × 64</dd></div>
+            <div><dt>Generation</dt><dd id="generation">0</dd></div>
+            <div><dt>Compute</dt><dd>WGSL Compute Shader</dd></div>
+          </dl>
+          <p id="error" class="error" hidden></p>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="./assets/js/app.js?v=5"></script>
+  </body>
+</html>

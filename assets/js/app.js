@@ -1,0 +1,235 @@
+const GRID_SIZE = 64;
+const WORKGROUP_SIZE = 8;
+
+const canvas = document.querySelector("canvas");
+const status = document.querySelector("#status");
+const statusDot = document.querySelector("#status-dot");
+const errorBox = document.querySelector("#error");
+const toggleButton = document.querySelector("#toggle");
+const stepButton = document.querySelector("#step");
+const randomizeButton = document.querySelector("#randomize");
+const speedInput = document.querySelector("#speed");
+const speedOutput = document.querySelector("#speed-output");
+const generationOutput = document.querySelector("#generation");
+
+let running = true;
+let generation = 0;
+let interval = 100;
+let lastUpdate = 0;
+let stepRequested = false;
+
+try {
+  if (!navigator.gpu) throw new Error("WebGPU is not available in this browser. Please use the latest version of Chrome or Edge.");
+
+  const adapter = await navigator.gpu.requestAdapter();
+  if (!adapter) throw new Error("No compatible GPU adapter was found. Check that hardware acceleration is enabled in your browser.");
+
+  const device = await adapter.requestDevice();
+  device.lost.then((info) => showError(`The GPU device was lost: ${info.message}`));
+
+  const context = canvas.getContext("webgpu");
+  const canvasFormat = navigator.gpu.getPreferredCanvasFormat();
+  context.configure({ device, format: canvasFormat, alphaMode: "opaque" });
+
+  const vertices = new Float32Array([
+    -0.8, -0.8, 0.8, -0.8, 0.8, 0.8,
+    -0.8, -0.8, 0.8, 0.8, -0.8, 0.8,
+  ]);
+  const vertexBuffer = device.createBuffer({
+    label: "Cell vertices",
+    size: vertices.byteLength,
+    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+  });
+  device.queue.writeBuffer(vertexBuffer, 0, vertices);
+
+  const uniformArray = new Float32Array([GRID_SIZE, GRID_SIZE]);
+  const uniformBuffer = device.createBuffer({
+    label: "Grid uniforms",
+    size: uniformArray.byteLength,
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
+  device.queue.writeBuffer(uniformBuffer, 0, uniformArray);
+
+  const cellStateArray = new Uint32Array(GRID_SIZE * GRID_SIZE);
+  const cellStateStorage = [0, 1].map((index) => device.createBuffer({
+    label: `Cell state ${index}`,
+    size: cellStateArray.byteLength,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+  }));
+
+  const bindGroupLayout = device.createBindGroupLayout({
+    label: "Cell bind group layout",
+    entries: [
+      {
+        binding: 0,
+        visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE,
+        buffer: {},
+      },
+      { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.COMPUTE, buffer: { type: "read-only-storage" } },
+      { binding: 2, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } },
+    ],
+  });
+  const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] });
+  const bindGroups = [
+    device.createBindGroup({
+      layout: bindGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: uniformBuffer } },
+        { binding: 1, resource: { buffer: cellStateStorage[0] } },
+        { binding: 2, resource: { buffer: cellStateStorage[1] } },
+      ],
+    }),
+    device.createBindGroup({
+      layout: bindGroupLayout,
+      entries: [
+        { binding: 0, resource: { buffer: uniformBuffer } },
+        { binding: 1, resource: { buffer: cellStateStorage[1] } },
+        { binding: 2, resource: { buffer: cellStateStorage[0] } },
+      ],
+    }),
+  ];
+
+  const cellShaderModule = device.createShaderModule({
+    label: "Cell rendering shader",
+    code: `
+      struct VertexInput { @location(0) pos: vec2f }
+      struct VertexOutput { @builtin(position) pos: vec4f, @location(0) cell: vec2f }
+      @group(0) @binding(0) var<uniform> grid: vec2f;
+      @group(0) @binding(1) var<storage> cellState: array<u32>;
+
+      @vertex
+      fn vertexMain(input: VertexInput, @builtin(instance_index) instance: u32) -> VertexOutput {
+        let cell = vec2f(f32(instance % u32(grid.x)), floor(f32(instance) / grid.x));
+        let state = f32(cellState[instance]);
+        let cellOffset = cell / grid * 2.0;
+        let gridPos = (input.pos * state + 1.0) / grid - 1.0 + cellOffset;
+        var output: VertexOutput;
+        output.pos = vec4f(gridPos, 0.0, 1.0);
+        output.cell = cell;
+        return output;
+      }
+
+      @fragment
+      fn fragmentMain(input: VertexOutput) -> @location(0) vec4f {
+        let c = input.cell / grid;
+        return vec4f(0.15 + c.x * 0.2, 0.65 + c.y * 0.3, 1.0, 1.0);
+      }
+    `,
+  });
+
+  const simulationShaderModule = device.createShaderModule({
+    label: "Life simulation shader",
+    code: `
+      @group(0) @binding(0) var<uniform> grid: vec2f;
+      @group(0) @binding(1) var<storage> cellStateIn: array<u32>;
+      @group(0) @binding(2) var<storage, read_write> cellStateOut: array<u32>;
+
+      fn cellIndex(cell: vec2u) -> u32 {
+        return (cell.y % u32(grid.y)) * u32(grid.x) + (cell.x % u32(grid.x));
+      }
+      fn cellActive(x: u32, y: u32) -> u32 {
+        return cellStateIn[cellIndex(vec2u(x, y))];
+      }
+      @compute @workgroup_size(${WORKGROUP_SIZE}, ${WORKGROUP_SIZE})
+      fn computeMain(@builtin(global_invocation_id) cell: vec3u) {
+        let neighbors = cellActive(cell.x + 1, cell.y + 1) +
+          cellActive(cell.x + 1, cell.y) + cellActive(cell.x + 1, cell.y - 1) +
+          cellActive(cell.x, cell.y - 1) + cellActive(cell.x - 1, cell.y - 1) +
+          cellActive(cell.x - 1, cell.y) + cellActive(cell.x - 1, cell.y + 1) +
+          cellActive(cell.x, cell.y + 1);
+        let i = cellIndex(cell.xy);
+        switch neighbors {
+          case 2: { cellStateOut[i] = cellStateIn[i]; }
+          case 3: { cellStateOut[i] = 1; }
+          default: { cellStateOut[i] = 0; }
+        }
+      }
+    `,
+  });
+
+  const cellPipeline = device.createRenderPipeline({
+    label: "Cell pipeline",
+    layout: pipelineLayout,
+    vertex: {
+      module: cellShaderModule,
+      entryPoint: "vertexMain",
+      buffers: [{ arrayStride: 8, attributes: [{ format: "float32x2", offset: 0, shaderLocation: 0 }] }],
+    },
+    fragment: { module: cellShaderModule, entryPoint: "fragmentMain", targets: [{ format: canvasFormat }] },
+  });
+  const simulationPipeline = device.createComputePipeline({
+    label: "Simulation pipeline",
+    layout: pipelineLayout,
+    compute: { module: simulationShaderModule, entryPoint: "computeMain" },
+  });
+
+  function randomize() {
+    for (let i = 0; i < cellStateArray.length; i++) cellStateArray[i] = Math.random() > 0.65 ? 1 : 0;
+    device.queue.writeBuffer(cellStateStorage[generation % 2], 0, cellStateArray);
+    generation = 0;
+    device.queue.writeBuffer(cellStateStorage[0], 0, cellStateArray);
+    generationOutput.textContent = generation.toLocaleString("en-US");
+  }
+
+  function frame(time) {
+    const shouldUpdate = stepRequested || (running && time - lastUpdate >= interval);
+    const encoder = device.createCommandEncoder();
+
+    if (shouldUpdate) {
+      const computePass = encoder.beginComputePass();
+      computePass.setPipeline(simulationPipeline);
+      computePass.setBindGroup(0, bindGroups[generation % 2]);
+      computePass.dispatchWorkgroups(GRID_SIZE / WORKGROUP_SIZE, GRID_SIZE / WORKGROUP_SIZE);
+      computePass.end();
+      generation++;
+      generationOutput.textContent = generation.toLocaleString("en-US");
+      lastUpdate = time;
+      stepRequested = false;
+    }
+
+    const renderPass = encoder.beginRenderPass({
+      colorAttachments: [{
+        view: context.getCurrentTexture().createView(),
+        clearValue: { r: 0.01, g: 0.03, b: 0.08, a: 1 },
+        loadOp: "clear",
+        storeOp: "store",
+      }],
+    });
+    renderPass.setPipeline(cellPipeline);
+    renderPass.setVertexBuffer(0, vertexBuffer);
+    renderPass.setBindGroup(0, bindGroups[generation % 2]);
+    renderPass.draw(vertices.length / 2, GRID_SIZE * GRID_SIZE);
+    renderPass.end();
+    device.queue.submit([encoder.finish()]);
+    requestAnimationFrame(frame);
+  }
+
+  toggleButton.addEventListener("click", () => {
+    running = !running;
+    toggleButton.textContent = running ? "Pause" : "Resume";
+    status.textContent = running ? "Running on GPU" : "Paused";
+  });
+  stepButton.addEventListener("click", () => { stepRequested = true; });
+  randomizeButton.addEventListener("click", randomize);
+  speedInput.addEventListener("input", () => {
+    const speed = Number(speedInput.value);
+    interval = 1000 / speed;
+    speedOutput.value = `${speed} steps/sec`;
+  });
+
+  randomize();
+  status.textContent = "Running on GPU";
+  statusDot.classList.add("ready");
+  requestAnimationFrame(frame);
+} catch (error) {
+  showError(error instanceof Error ? error.message : String(error));
+}
+
+function showError(message) {
+  status.textContent = "Unable to start";
+  statusDot.classList.add("failed");
+  errorBox.textContent = message;
+  errorBox.hidden = false;
+  for (const control of [toggleButton, stepButton, randomizeButton, speedInput]) control.disabled = true;
+  console.error(message);
+}
