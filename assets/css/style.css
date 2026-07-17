@@ -32,7 +32,17 @@ h1 { margin: 6px 0; font-size: clamp(2.2rem, 7vw, 4.6rem); line-height: .98; }
   box-shadow: 0 24px 80px rgb(0 0 0 / 35%);
 }
 
-canvas { width: 100%; aspect-ratio: 1; border-radius: 14px; background: #020617; }
+.canvas-wrap { min-width: 0; }
+canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  background: #020617;
+  cursor: crosshair;
+  touch-action: none;
+}
+.canvas-hint { margin: 10px 4px 0; color: #829ab5; font-size: .8rem; text-align: center; }
 .panel { display: flex; flex-direction: column; gap: 22px; padding: 8px; }
 .status-row { display: flex; align-items: center; gap: 10px; color: #bcd0e8; }
 .status-dot { width: 10px; height: 10px; border-radius: 50%; background: #facc15; box-shadow: 0 0 12px currentColor; }

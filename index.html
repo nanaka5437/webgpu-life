@@ -15,7 +15,10 @@
       </header>
 
       <section class="app" aria-label="Conway's Game of Life">
-        <canvas width="768" height="768"></canvas>
+        <div class="canvas-wrap">
+          <canvas width="768" height="768"></canvas>
+          <p class="canvas-hint">Draw with the left mouse button · Erase with the right mouse button</p>
+        </div>
         <div class="panel">
           <div class="status-row">
             <span id="status-dot" class="status-dot"></span>
@@ -39,6 +42,6 @@
         </div>
       </section>
     </main>
-    <script type="module" src="./assets/js/app.js?v=5"></script>
+    <script type="module" src="./assets/js/app.js?v=6"></script>
   </body>
 </html>

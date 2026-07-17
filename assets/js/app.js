@@ -17,6 +17,9 @@ let generation = 0;
 let interval = 100;
 let lastUpdate = 0;
 let stepRequested = false;
+let editingReady = false;
+let pointerDown = false;
+let paintValue = 1;
 
 try {
   if (!navigator.gpu) throw new Error("WebGPU is not available in this browser. Please use the latest version of Chrome or Edge.");
@@ -54,7 +57,7 @@ try {
   const cellStateStorage = [0, 1].map((index) => device.createBuffer({
     label: `Cell state ${index}`,
     size: cellStateArray.byteLength,
-    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
   }));
 
   const bindGroupLayout = device.createBindGroupLayout({
@@ -165,10 +168,48 @@ try {
 
   function randomize() {
     for (let i = 0; i < cellStateArray.length; i++) cellStateArray[i] = Math.random() > 0.65 ? 1 : 0;
-    device.queue.writeBuffer(cellStateStorage[generation % 2], 0, cellStateArray);
     generation = 0;
-    device.queue.writeBuffer(cellStateStorage[0], 0, cellStateArray);
+    for (const buffer of cellStateStorage) device.queue.writeBuffer(buffer, 0, cellStateArray);
+    editingReady = !running;
     generationOutput.textContent = generation.toLocaleString("en-US");
+  }
+
+  async function prepareEditing() {
+    if (editingReady) return;
+    running = false;
+    toggleButton.textContent = "Resume";
+    status.textContent = "Preparing editor…";
+
+    const readBuffer = device.createBuffer({
+      label: "Cell state readback",
+      size: cellStateArray.byteLength,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    const encoder = device.createCommandEncoder();
+    encoder.copyBufferToBuffer(
+      cellStateStorage[generation % 2], 0,
+      readBuffer, 0,
+      cellStateArray.byteLength,
+    );
+    device.queue.submit([encoder.finish()]);
+    await readBuffer.mapAsync(GPUMapMode.READ);
+    cellStateArray.set(new Uint32Array(readBuffer.getMappedRange()));
+    readBuffer.unmap();
+    readBuffer.destroy();
+    editingReady = true;
+    status.textContent = "Editing (paused)";
+  }
+
+  function paintCell(event) {
+    if (!editingReady) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.min(GRID_SIZE - 1, Math.max(0, Math.floor((event.clientX - rect.left) / rect.width * GRID_SIZE)));
+    const y = Math.min(GRID_SIZE - 1, Math.max(0, Math.floor((event.clientY - rect.top) / rect.height * GRID_SIZE)));
+    const index = y * GRID_SIZE + x;
+    if (cellStateArray[index] === paintValue) return;
+    cellStateArray[index] = paintValue;
+    const value = new Uint32Array([paintValue]);
+    for (const buffer of cellStateStorage) device.queue.writeBuffer(buffer, index * 4, value);
   }
 
   function frame(time) {
@@ -206,11 +247,29 @@ try {
 
   toggleButton.addEventListener("click", () => {
     running = !running;
+    editingReady = false;
     toggleButton.textContent = running ? "Pause" : "Resume";
     status.textContent = running ? "Running on GPU" : "Paused";
   });
   stepButton.addEventListener("click", () => { stepRequested = true; });
   randomizeButton.addEventListener("click", randomize);
+  canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+  canvas.addEventListener("pointerdown", async (event) => {
+    event.preventDefault();
+    pointerDown = true;
+    paintValue = event.button === 2 ? 0 : 1;
+    canvas.setPointerCapture(event.pointerId);
+    await prepareEditing();
+    if (pointerDown) paintCell(event);
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (pointerDown) paintCell(event);
+  });
+  canvas.addEventListener("pointerup", (event) => {
+    pointerDown = false;
+    canvas.releasePointerCapture(event.pointerId);
+  });
+  canvas.addEventListener("pointercancel", () => { pointerDown = false; });
   speedInput.addEventListener("input", () => {
     const speed = Number(speedInput.value);
     interval = 1000 / speed;
