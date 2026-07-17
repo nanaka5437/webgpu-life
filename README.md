@@ -7,8 +7,12 @@ The simulation and rendering run entirely on the GPU using WGSL compute and rend
 ## Features
 
 - GPU-powered Game of Life simulation
-- Pause, resume, and single-step controls
-- Random state generation
+- Draw and erase cells directly on the board
+- Glider, spaceship, Pulsar, Gosper gun, and Acorn presets
+- Selectable grids from 32 × 32 to 256 × 256
+- Color themes and custom cell and board colors
+- Live population, simulation rate, frame rate, and elapsed-time statistics
+- Pause, resume, single-step, and randomize controls
 - Adjustable simulation speed
 - Responsive interface
 - Clear WebGPU compatibility errors
