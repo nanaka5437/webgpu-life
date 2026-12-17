@@ -4,6 +4,8 @@ A WebGPU implementation of Conway's Game of Life, based on Google's [Your First 
 
 The simulation and rendering run entirely on the GPU using WGSL compute and rendering shaders. No package installation or build step is required.
 
+Live demo: **https://nanaka5437.github.io/webgpu-life/** (requires a browser with WebGPU support)
+
 ## Features
 
 - GPU-powered Game of Life simulation
@@ -55,11 +57,8 @@ Open <http://localhost:8000>.
 
 ## Publish with GitHub Pages
 
-1. Create an empty GitHub repository.
-2. Push this project to its `main` branch.
-3. Open the repository's **Settings → Pages**.
-4. Under **Build and deployment**, select **Deploy from a branch**.
-5. Select the `main` branch and the `/ (root)` folder, then save.
+`.github/workflows/pages.yml` deploys the site on every push to `main`.
+In a fork, open **Settings → Pages** and set **Source** to **GitHub Actions**.
 
 The site will be published at `https://YOUR-USERNAME.github.io/REPOSITORY-NAME/`.
 
