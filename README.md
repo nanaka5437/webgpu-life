@@ -40,7 +40,7 @@ webgpu-life/
 Requires a recent version of Chrome or Edge with WebGPU support.
 
 ```powershell
-git clone https://github.com/nanamitm/webgpu-life.git
+git clone https://github.com/nanaka5437/webgpu-life.git
 cd webgpu-life
 .\scripts\start.ps1
 ```
